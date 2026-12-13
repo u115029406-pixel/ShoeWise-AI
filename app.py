@@ -20,8 +20,9 @@ st.set_page_config(
 MODEL_NAME = "gemini-3.8-flash"
 
 
-def analyze_foot_image(image_bytes, mime_type, user_requirements):
-    """使用 Gemini 分析足部照片"""
+
+def analyze_foot_image(images, user_requirements):
+    """使用 Gemini 分析多張足部照片"""
 
     api_key = os.getenv("GEMINI_API_KEY")
 
@@ -33,8 +34,11 @@ def analyze_foot_image(image_bytes, mime_type, user_requirements):
     prompt = f"""
 你是 ShoeWise AI 的足部外觀觀察助理。
 
-請根據使用者上傳的足部照片，
+請綜合使用者上傳的所有足部照片，
 以繁體中文進行客觀、謹慎的外觀分析。
+
+照片可能包含腳背俯視、足弓側面及腳底等不同角度。
+請判斷每張照片實際呈現的角度，不可假設一定提供所有角度。
 
 使用者需求：
 {user_requirements}
@@ -42,7 +46,7 @@ def analyze_foot_image(image_bytes, mime_type, user_requirements):
 請依照以下項目回答：
 
 一、照片品質
-- 照片是否清晰？
+- 分別說明各張照片是否清晰。
 - 足部是否完整呈現？
 - 是否有光線、角度或遮擋問題？
 
@@ -50,11 +54,12 @@ def analyze_foot_image(image_bytes, mime_type, user_requirements):
 - 描述照片中可見的足部輪廓。
 - 描述可辨識的腳趾排列。
 - 描述足部外觀及相對寬度的視覺特徵。
+- 如果有足部內側側面照片，可描述可見的足弓輪廓。
 - 無法判斷的項目請明確標示無法判斷。
 
 三、鞋款選擇注意事項
 - 根據照片中可見的外觀，提出選鞋時值得留意的地方。
-- 不要直接推薦未經查證的商品。
+- 不要推薦未經查證的商品。
 
 四、額外提醒
 - 普通照片不能精確測量腳長或腳寬。
@@ -63,18 +68,22 @@ def analyze_foot_image(image_bytes, mime_type, user_requirements):
 - 如果照片品質不足，請建議使用者重新拍攝。
 
 請使用清楚的繁體中文，
-並區分照片中確實可見的特徵與無法確認的推測。
+並區分確實可見的特徵與無法確認的推測。
 """
 
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=[
-            prompt,
+    contents = [prompt]
+
+    for image_bytes, mime_type in images:
+        contents.append(
             types.Part.from_bytes(
                 data=image_bytes,
                 mime_type=mime_type
             )
-        ]
+        )
+
+    response = client.models.generate_content(
+        model=MODEL_NAME,
+        contents=contents
     )
 
     if not response.text:
@@ -105,17 +114,35 @@ st.header("📸 第一步：上傳足部照片")
 
 st.write("請上傳清晰的足部照片，作為 AI 分析參考。")
 
-uploaded_file = st.file_uploader(
-    "選擇照片",
-    type=["jpg", "jpeg", "png"]
+
+uploaded_files = st.file_uploader(
+    "選擇足部照片（最多 3 張）",
+    type=["jpg", "jpeg", "png"],
+    accept_multiple_files=True
 )
 
-if uploaded_file:
-    st.image(
-        uploaded_file,
-        caption="已上傳的足部照片",
-        width=350
-    )
+if uploaded_files:
+    if len(uploaded_files) > 3:
+        st.warning("最多只能上傳 3 張照片，請重新選擇。")
+    else:
+        st.write(f"目前已上傳 {len(uploaded_files)} 張照片")
+
+        captions = [
+            "照片 1：足部俯視角度",
+            "照片 2：足部內側側面",
+            "照片 3：足底角度"
+        ]
+
+        columns = st.columns(len(uploaded_files))
+
+        for i, uploaded_file in enumerate(uploaded_files):
+            with columns[i]:
+                st.image(
+                    uploaded_file,
+                    caption=captions[i],
+                    width=220
+                )
+
 
 st.divider()
 
@@ -204,10 +231,15 @@ st.divider()
 
 st.header("✨ 第三步：開始 ShoeWise AI 分析")
 
+
+
 if st.button("開始 ShoeWise AI 分析", type="primary"):
 
-    if not uploaded_file:
-        st.warning("請先上傳足部照片，才能進行圖片分析。")
+    if not uploaded_files:
+        st.warning("請先上傳至少一張足部照片，才能進行圖片分析。")
+
+    elif len(uploaded_files) > 3:
+        st.warning("最多只能上傳 3 張照片，請重新選擇。")
 
     else:
         requirements = f"""
@@ -235,15 +267,19 @@ if st.button("開始 ShoeWise AI 分析", type="primary"):
         st.subheader("🤖 Gemini AI 足部照片分析")
 
         try:
+            images = [
+                (uploaded_file.getvalue(), uploaded_file.type)
+                for uploaded_file in uploaded_files
+            ]
+
             with st.spinner("Gemini 正在分析你的足部照片，請稍候..."):
 
                 result = analyze_foot_image(
-                    uploaded_file.getvalue(),
-                    uploaded_file.type,
+                    images,
                     requirements
                 )
 
-                st.success("Gemini 圖片分析完成！")
+            st.success("Gemini 圖片分析完成！")
 
             st.subheader("📋 Gemini 足部照片分析結果")
             st.markdown(result)
@@ -260,7 +296,6 @@ if st.button("開始 ShoeWise AI 分析", type="primary"):
                 )
 
             st.success("個人化鞋款推薦完成！")
-
             st.markdown(recommendation)
 
         except Exception as e:
@@ -271,6 +306,7 @@ if st.button("開始 ShoeWise AI 分析", type="primary"):
             "提醒：本系統僅提供照片外觀觀察，"
             "不具備醫療診斷或精確足部測量功能。"
         )
+
 
 st.divider()
 
