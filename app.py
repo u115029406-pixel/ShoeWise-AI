@@ -4,6 +4,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from recommendation import recommend_shoes
 
 # 載入本機環境變數
 load_dotenv()
@@ -242,9 +243,25 @@ if st.button("開始 ShoeWise AI 分析", type="primary"):
                     requirements
                 )
 
-            st.success("Gemini 圖片分析完成！")
+                st.success("Gemini 圖片分析完成！")
 
+            st.subheader("📋 Gemini 足部照片分析結果")
             st.markdown(result)
+
+            st.divider()
+
+            st.subheader("👟 ShoeWise AI 個人化鞋款推薦")
+
+            with st.spinner("AI 正在整合你的需求並推薦適合的鞋款..."):
+
+                recommendation = recommend_shoes(
+                    foot_analysis=result,
+                    user_requirements=requirements
+                )
+
+            st.success("個人化鞋款推薦完成！")
+
+            st.markdown(recommendation)
 
         except Exception as e:
             st.error("AI 分析發生錯誤，請檢查設定或稍後重試。")
